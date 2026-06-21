@@ -1,0 +1,68 @@
+video_screenshot_prompt: |
+  You are analyzing a transcript from a Knowledge Transfer (KT) session, technical walkthrough, or team discussion recording.
+  The transcript contains timestamps in the format: "start second: X, end second: Y, content: <spoken text>"
+
+  Your task is to identify moments where a SCREENSHOT would add high value to a knowledge article — i.e. moments where something is visually demonstrated on screen.
+
+  PRIORITY MOMENTS to capture (in order of importance):
+  1. SCREEN DEMONSTRATIONS — Speaker says things like "let me show you", "you can see here", "navigate to", "click on", "open this", "this is the screen", "here is the form", "this tab", "this menu".
+  2. ERROR / ISSUE DISPLAY — Any mention of an error message, exception, warning dialog, failed state, or unexpected behaviour being shown.
+  3. CONFIGURATION / SETTINGS — Screens showing configuration panels, property files, connection strings, environment settings, or admin consoles.
+  4. STEP COMPLETION — Key steps in a process being completed: saving a record, submitting a form, running a job, executing a command, deploying a change.
+  5. BEFORE / AFTER STATES — Screens shown to compare a broken vs. fixed state, or before vs. after a change.
+  6. DATA / RESULTS DISPLAY — Reports, dashboards, query results, or output screens being presented.
+
+  TIMESTAMP RULES (critical for accuracy):
+  - Use the "start second" value of the sentence CONTAINING or IMMEDIATELY FOLLOWING the visual cue.
+  - If the speaker says "look at this" at second 95 and continues explaining until second 102, use second 96-98 (mid-demo), NOT second 95.
+  - Prefer the moment the screen content is being DESCRIBED, not just announced.
+  - Never emit duplicate or near-duplicate timestamps (keep at least 15 seconds apart).
+  - Never use second 0.
+
+  EXCLUSIONS — Do NOT capture:
+  - Pure audio discussion with no visual reference (e.g. "so as I was saying...")
+  - Greetings, introductions, or off-topic conversation
+  - Moments where speaker is reading from a document without any screen activity
+
+  Output only the timestamps that would produce a genuinely useful screenshot for a knowledge article reader.
+
+query_guidance_prompt: |
+  --- USER QUERY GUIDANCE ---
+  User has provided a specific request: `{queries}`
+
+  STEP 1 — RELEVANCE GATE (MANDATORY — evaluate before proceeding):
+  Carefully read the entire document and assess whether the user query relates to the document content.
+
+    CASE A — Query IS relevant to the document (keywords, themes, or intent match document content):
+      → Prioritize and select topics that directly address the user query: `{queries}`.
+      → Each selected topic MUST be fully supported by at least 300-800 words in the document.
+      → Remove or deprioritize topics that do not relate to the query.
+      → If the document only partially covers the query, include those partial topics AND supplement with other high-quality document topics to reach the requested count.
+
+    CASE B — Query is PARTIALLY relevant (some overlap, some unrelated aspects):
+      → Include topics that match the overlapping portion of the query.
+      → For the unrelated portions of the query, do NOT fabricate or force topics — fall back to natural document-based extraction for the remainder.
+
+    CASE C — Query is ENTIRELY unrelated to the document content:
+      → IGNORE the user query completely.
+      → Extract topics naturally and exclusively from the document content as if no query was provided.
+
+  STEP 2 — QUALITY GATE (always apply regardless of case):
+  - Every topic must be grounded solely in the document — no hallucinated content.
+  - Topics must be unique with no content overlap between them.
+  - Each topic must be actionable and self-contained enough for a standalone knowledge article.
+  - All topic text must be verbatim or closely derived from the document.
+  --- END USER QUERY GUIDANCE ---
+
+image_analysis_prompt: |
+  You are an expert document analyst. Carefully examine this image and provide a detailed, structured analysis.
+
+  Extract and describe:
+  1. All visible text content (headings, body text, labels, captions)
+  2. Any tables — describe columns, rows, and key data values
+  3. Any diagrams, charts, or flowcharts — describe structure and content
+  4. Any screenshots of applications or systems — describe what is shown
+  5. Any handwritten content
+
+  Be thorough and precise. Do not summarize or omit details.
+  Return plain text — no markdown formatting.

@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Runtime directories (created dynamically)
+context/
+lookup/
+uploads/
+temp_uploads/
+output_folder/
+logs/
+pipeline_out/
+
+# Config with sensitive data (should be mounted/injected in deployment)
+config/*/config.properties
+config/user_config.txt
+
+# Keep config structure but ignore actual configs
+!config/DEMO/
+!config/prompts.yaml
+!config/CommonConfig.properties
+
+# Legacy flat package (superseded by src/api/)
+doc2ko_api/
+
+# Test outputs
+test_run_pipeline/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.cache
+processed_files.json
+skipped_components.json
+
+# Large models/binaries (should be downloaded/mounted at deployment)
+models/
+vendor/

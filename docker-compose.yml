@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  doc2ko-api:
+    build: .
+    container_name: doc2ko-api
+    ports:
+      - "8000:8000"
+    environment:
+      # System paths (Docker paths)
+      - LIBREOFFICE_PATH=/usr/bin/soffice
+      - MMDC_PATH=/usr/local/bin/mmdc
+      - TESSERACT_PATH=/usr/bin/tesseract
+      # Application settings
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Mount config directory (sensitive data)
+      - ./config:/app/config:ro
+      # Mount runtime directories for persistence
+      - doc2ko-context:/app/context
+      - doc2ko-lookup:/app/lookup
+      - doc2ko-uploads:/app/uploads
+      - doc2ko-output:/app/output_folder
+      - doc2ko-logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '2'
+          memory: 4G
+
+volumes:
+  doc2ko-context:
+  doc2ko-lookup:
+  doc2ko-uploads:
+  doc2ko-output:
+  doc2ko-logs:
