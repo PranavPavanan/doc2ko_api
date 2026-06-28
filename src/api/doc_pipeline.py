@@ -98,6 +98,28 @@ def _cfg_float(cfg, section: str, key: str, default: float) -> float:
 # ---------------------------------------------------------------------------
 # Per-file text extraction
 # ---------------------------------------------------------------------------
+def _content_to_text(content) -> str:
+    """sama_updated.process_pdf / read_docx return a LIST of content dicts
+    (paragraph/table/image) on success. read_docx returns a str (the caught
+    exception message) on internal failure - treat that as an error, not text.
+    Flatten the list to plain markdown text; be defensive about bad items."""
+    if isinstance(content, str):
+        raise RuntimeError(
+            f"extractor returned error string instead of content: {content[:200]}"
+        )
+    if not content:
+        return ""
+    from src.ingestion.sama_updated import convert_to_markdown
+    parts: List[str] = []
+    for item in content:
+        try:
+            parts.append(convert_to_markdown(item))
+        except Exception:
+            if isinstance(item, dict) and item.get("text"):
+                parts.append(str(item["text"]))
+    return "".join(parts)
+
+
 def _extract_text(path: Path, account_id: str, logger: logging.Logger) -> str:
     ext = path.suffix.lower()
 
@@ -123,19 +145,23 @@ def _extract_text(path: Path, account_id: str, logger: logging.Logger) -> str:
         return get_text_from_audio(audio) or ""
 
     if ext in _PDF_EXTS:
+        import asyncio
         from src.ingestion.sama_updated import process_pdf
-        return process_pdf(str(path)) or ""
+        # process_pdf is async and returns a list of content dicts. This runs
+        # inside asyncio.to_thread (no running loop), so asyncio.run is safe.
+        return _content_to_text(asyncio.run(process_pdf(str(path))))
 
     if ext in _DOCX_EXTS:
+        import asyncio
         from src.ingestion.sama_updated import read_docx
         if ext == ".doc":
             try:
                 from src.ingestion.sama_updated import convert_doc_to_docx
                 converted = convert_doc_to_docx(str(path))
-                return read_docx(converted) or ""
+                return _content_to_text(asyncio.run(read_docx(converted)))
             except ImportError:
                 logger.warning("convert_doc_to_docx unavailable; trying read_docx directly")
-        return read_docx(str(path)) or ""
+        return _content_to_text(asyncio.run(read_docx(str(path))))
 
     if ext in _PPTX_EXTS:
         from src.ingestion.sama_updated import extract_text_from_pptx
@@ -317,19 +343,28 @@ def run_document_to_ko_endtoend(
     # 1) Extract text per file.
     extracted_chunks: List[str] = []
     source_names: List[str] = []
+    extraction_errors: List[str] = []
     for fp in file_paths:
         p = Path(fp)
         try:
             text = _extract_text(p, account_id, logger)
         except Exception as exc:
             logger.exception("Text extraction failed for %s", fp)
+            extraction_errors.append(f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if text and text.strip():
             extracted_chunks.append(text)
             source_names.append(p.name)
+        else:
+            extraction_errors.append(f"{p.name}: extractor returned empty text")
 
     if not extracted_chunks:
-        return [], [], {"sources": source_names, "reason": "no extractable text"}
+        reason = (
+            "extraction failed: " + " | ".join(extraction_errors)
+            if extraction_errors
+            else "no extractable text"
+        )
+        return [], [], {"sources": source_names, "reason": reason}
 
     # 2) Initial recursive split (80k chunks).
     big_chunks: List[str] = []
@@ -358,12 +393,24 @@ def run_document_to_ko_endtoend(
         out.mkdir(parents=True, exist_ok=True)
         try:
             from src.docx_renderer import create_individual_word_documents
-            create_individual_word_documents(
-                {"KO_Articles": articles},
+            # Build the envelope the renderer requires, mirroring the Excel lane.
+            # filename = index prefix + short_description/topic_name (display label
+            # only; the renderer derives the actual DOCX filename from
+            # short_description internally and handles collisions itself).
+            # sources_text populated from the source file names already collected.
+            sources_display = ", ".join(source_names) if source_names else ""
+            ko_articles_payload = [
+                {
+                    "filename": f"{idx:03d} — {ko.get('short_description') or ko.get('topic_name') or 'article'}",
+                    "KO_Article": [dict(ko, sources_text=sources_display)],
+                }
+                for idx, ko in enumerate(articles, start=1)
+            ]
+            file_paths_out = create_individual_word_documents(
+                {"KO_Articles": ko_articles_payload},
                 str(out),
                 header_image,
             )
-            file_paths_out = sorted(str(p) for p in out.rglob("*.docx"))
         except Exception as exc:
             logger.exception("DOCX rendering failed: %s", exc)
 

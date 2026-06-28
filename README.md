@@ -1,94 +1,116 @@
-# DOC2KO API Service
+# DOC2KO API
 
-Enterprise-grade Knowledge Object (KO) generation API that converts IT support documentation and ticket data into structured, actionable Knowledge Articles.
+Enterprise Knowledge Object (KO) generation API that converts IT support documentation and ticket data into structured DOCX Knowledge Articles using LLM-powered analysis.
 
-## Features
+## Overview
 
-- **Document Pipeline**: Process PDF, DOCX, PPTX, images, videos into topic-based KO articles
-- **Excel/CSV Pipeline**: Process incident tickets with AI-powered clustering
-- **Multi-tenant**: Account-based configuration with X-Account-ID header
-- **Multi-cloud LLM Support**: Azure AI, AWS Bedrock, Google Vertex AI, OpenAI
-- **Async Processing**: High-performance async/await architecture
+DOC2KO processes two types of input:
+
+1. **Documents** (PDF, DOCX, PPTX, images, videos) → Topic-based KO articles
+2. **Excel/CSV tickets** → Clustered or per-incident KO articles
+
+The API is multi-tenant, asynchronous, and supports Azure AI, AWS Bedrock, Google Vertex AI, and OpenAI.
+
+## Quick Start
+
+### Prerequisites
+- Python 3.9+
+- Node.js 18+ (for Mermaid diagrams)
+- LibreOffice (for .doc conversion)
+
+### Installation
+```bash
+# Clone and install
+git clone <repository-url>
+cd doc2ko_api
+pip install -r requirements.txt
+
+# Install Mermaid CLI
+npm install -g @mermaid-js/mermaid-cli
+
+# Configure (see SETUP.md for details)
+cp config/DEMO/config.properties config/<YOUR_ACCOUNT>/config.properties
+# Edit config/<YOUR_ACCOUNT>/config.properties with your LLM credentials
+
+# Start the service
+python -m uvicorn src.api:app --host 0.0.0.0 --port 8000
+# Service runs on http://localhost:8000
+```
+
+### First API Call
+
+**Test with curl**:
+```bash
+curl -X POST http://localhost:8000/run \
+  -H "X-Account-ID: <YOUR_ACCOUNT>" \
+  -F "file=@tickets.xlsx" \
+  -o output.zip
+```
+
+**Test with Postman**:
+1. Create new request: `POST http://localhost:8000/run`
+2. Add header: `X-Account-ID` = `<YOUR_ACCOUNT>`
+3. Body → form-data → Add key `file` (type: File) → Select your Excel/PDF file
+4. Click **Send**
+5. Save response as `output.zip`
+
+Visit http://localhost:8000/docs for interactive API documentation.
 
 ## Architecture
 
 ```
-FastAPI Service (topic_wise_ko_v2_opt.py)
-├── Document Pipeline
-│   ├── /get-topics          # Extract topics from documents
-│   ├── /regen-topics        # Regenerate topics from session
-│   └── /extract-ko          # Generate KO articles
-├── Ticket Pipeline (excel_csv_integration.py)
-│   ├── incident_to_ko       # Direct: 1 incident → 1 KO
-│   └── cluster_to_ko        # Cluster → Topics → KOs
-└── Utilities
-    └── /delete-records      # Clean up session data
+FastAPI Service (src/api/service.py)
+│
+├── Document Pipeline (src/api/doc_pipeline.py)
+│   ├── Text extraction (PDF/DOCX/PPTX/images/videos)
+│   ├── Topic discovery (LLM)
+│   └── KO generation per topic
+│
+├── Ticket Pipeline (src/excel_csv_integration.py)
+│   ├── Phase 1: Normalization (src/pipeline/)
+│   ├── Phase 2: Clustering (LLM-based anchors)
+│   └── Phase 3: Topic extraction → KO generation
+│
+└── Rendering (src/docx_renderer.py)
+    ├── DOCX generation with structured sections
+    └── Mermaid flowchart diagrams (optional)
 ```
 
-## Prerequisites
+## Core APIs
 
-### Required
-- Python 3.9+
-- Node.js 18+ (for Mermaid diagram rendering)
-- LibreOffice (for .doc to .docx conversion)
+### `/run` - End-to-End Processing
+Accepts files or JSON tickets, returns ZIP with DOCX/JSON/Mermaid artifacts.
 
-### Optional
-- Tesseract OCR (for tesseract OCR method)
-- FFmpeg (for video processing)
-- Faster-Whisper (for audio transcription)
+**Headers**: `X-Account-ID: <tenant>`
 
-## Installation
+**Form data**:
+- `file` or `files`: Document(s) or Excel/CSV
+- `mode`: `cluster_to_ko` (default) or `incident_to_ko`
+- `model_name`, `lang`, `prompt` (optional)
 
-### 1. Clone Repository
-```bash
-git clone <repository-url>
-cd DOC_2_KO_V2_OptimizedV6
-```
+**Response**: ZIP file
 
-### 2. Install Python Dependencies
-```bash
-pip install -r requirements.txt
-```
+### `/parsing` - Phase 1 (Tickets Only)
+Normalizes Excel/CSV → structured ticket JSON.
 
-### 3. Install Mermaid CLI
-```bash
-npm install -g @mermaid-js/mermaid-cli
-```
+**Returns**: `normalized_tickets`, `clustering_input`, `column_mapping`, `stats`, `ko_evaluation`
 
-### 4. Install System Dependencies
+### `/clustering` - Phase 2 (Tickets Only)
+Clusters normalized tickets using LLM-powered anchor-based algorithm.
 
-#### Ubuntu/Debian
-```bash
-# LibreOffice
-sudo apt-get install libreoffice
+**Returns**: `anchors`, `assignments`, `unassigned`, `validation_report`
 
-# Tesseract (optional)
-sudo apt-get install tesseract-ocr
+### `/ko_generation` - Phase 3 (Tickets Only)
+Generates KO articles from clusters.
 
-# FFmpeg (optional)
-sudo apt-get install ffmpeg
-```
+**Returns**: `ko_articles`, `file_paths`, `stats`
 
-#### Windows
-- Download LibreOffice: https://www.libreoffice.org/download/
-- Download Tesseract: https://github.com/UB-Mannheim/tesseract/wiki
-- Download FFmpeg: https://ffmpeg.org/download.html
+### `/health`
+Health check endpoint.
 
-### 5. Configure Paths
+## Configuration
 
-Edit `config/CommonConfig.properties`:
-```ini
-[Path]
-LibreOffice=/usr/bin/soffice
-mmdcLocation=/usr/local/bin/mmdc
-pytesseract.path=/usr/bin/tesseract
-whisper.model.path=
-puppeteer.path=
-```
-
-### 6. Setup Account Configuration
-
-Create `config/<ACCOUNT_ID>/config.properties`:
+### Tenant Config (`config/<ACCOUNT_ID>/config.properties`)
 ```ini
 [Lang]
 supported_lang={'en': 'English', 'es': 'Spanish'}
@@ -98,7 +120,7 @@ LangModels=azureai,openai,aws,google
 VisionModels=azureai,tesseract
 
 [AzureOpenAI]
-api_key=<your-api-key>
+api_key=<key>
 endpoint=https://<resource>.openai.azure.com/
 deployment_name=gpt-4o
 api_version=2024-02-15-preview
@@ -111,240 +133,137 @@ sleeptime=2
 document_context_size=5000
 ko_similarity_overlap=0.85
 n_parallel_process=4
-imageprocessingcount=10
 
-[GUI]
-header_image=
-```
-
-## Running the Service
-
-### Development
-```bash
-python topic_wise_ko_v2_opt.py
-# Service runs on http://localhost:8000
-```
-
-### Production (with Uvicorn)
-```bash
-uvicorn topic_wise_ko_v2_opt:app --host 0.0.0.0 --port 8000 --workers 4
-```
-
-### Production (with Gunicorn + Uvicorn Workers)
-```bash
-gunicorn topic_wise_ko_v2_opt:app \
-  --workers 4 \
-  --worker-class uvicorn.workers.UvicornWorker \
-  --bind 0.0.0.0:8000 \
-  --timeout 300
-```
-
-## API Documentation
-
-Once running, visit:
-- Interactive API docs: http://localhost:8000/docs
-- ReDoc documentation: http://localhost:8000/redoc
-- OpenAPI schema: http://localhost:8000/openapi.json
-
-## API Usage
-
-### Authentication
-All requests require the `X-Account-ID` header:
-```bash
-curl -H "X-Account-ID: DEMO" http://localhost:8000/get-topics
-```
-
-### Document Processing Flow
-
-#### 1. Extract Topics
-```bash
-POST /get-topics
-Headers: X-Account-ID: DEMO
-Body (multipart/form-data):
-  - files: [file1.pdf, file2.docx]
-  - model_name: azureai
-  - ocr_method: azureai
-  - lang: en
-  - prompt: "Extract technical topics..."
-
-Response:
-{
-  "Topics": ["Topic 1", "Topic 2", ...],
-  "session_id": "abc123def456"
-}
-```
-
-#### 2. Generate KO Articles
-```bash
-POST /extract-ko
-Headers: X-Account-ID: DEMO
-Body (JSON):
-{
-  "session_id": "abc123def456",
-  "topics": ["Topic 1", "Topic 2"],
-  "model_name": "azureai",
-  "lang": "en",
-  "prompt": "Generate comprehensive KO..."
-}
-
-Response: ZIP file containing DOCX + JSON + mermaid diagrams
-```
-
-### Excel/CSV Ticket Processing
-
-The ticket pipeline is triggered automatically when Excel/CSV files are uploaded. Configure pipeline mode in account settings:
-
-```ini
 [ExcelCSV]
 enabled=true
-processing_mode=cluster_to_ko  # or incident_to_ko
-threshold_mode=dynamic         # or custom
-custom_threshold=5
+processing_mode=cluster_to_ko
+threshold_mode=dynamic
 ```
 
-## Directory Structure (API Service)
+### Common Config (`config/CommonConfig.properties`)
+Tool paths (mmdc, LibreOffice, Tesseract, Whisper) - see SETUP.md for details.
+
+## Ticket Pipeline Modes
+
+### `cluster_to_ko` (Default)
+1. Normalize tickets
+2. LLM-based clustering into semantic anchors
+3. Extract topics per cluster
+4. Generate one KO per topic
+
+**Best for**: Large volumes with recurring patterns
+
+### `incident_to_ko`
+1. Normalize tickets
+2. Generate one KO per ticket (no clustering)
+
+**Best for**: Small volumes or heterogeneous tickets
+
+## Output Format
+
+Each KO article (DOCX) contains:
+- **Short/Long Description**: Problem summary
+- **Symptoms**: Observable signs
+- **Causes**: Root cause analysis
+- **Resolution Note**: Step-by-step fix (400+ words)
+- **AET**: Estimated resolution time
+- **Mermaid Diagram**: Flowchart (optional)
+- **Quality Scores**: Relevancy, Clarity, Completeness
+- **Sources**: Contributing ticket IDs or documents
+
+## Directory Structure
 
 ```
-DOC_2_KO_V2_OptimizedV6/
-├── topic_wise_ko_v2_opt.py      # Main FastAPI service
-├── excel_csv_integration.py     # Ticket pipeline router
-├── cluster_ko_bridge.py         # Cluster → KO bridge
-├── json_to_docx_new.py          # DOCX generator
-├── llm_factory/                 # LLM provider abstraction
-├── process_excel/               # Ticket processing engine
-├── API_/                        # Document processing APIs
-├── utils/                       # Utility modules
-├── config/                      # Configuration files
+doc2ko_api/
+├── src/
+│   ├── api/                    # FastAPI service
+│   │   ├── service.py          # Routes + lifespan
+│   │   ├── doc_pipeline.py     # Document processing
+│   │   ├── runner.py           # Phase orchestration
+│   │   ├── deps.py             # Dependencies
+│   │   └── schemas.py          # Pydantic models
+│   ├── pipeline/               # Ticket processing
+│   │   ├── _pipeline.py        # Phase 1: Normalization
+│   │   ├── cluster_engine.py   # Phase 2: Clustering
+│   │   └── reader.py, normalizer.py, ...
+│   ├── llm/                    # LLM provider abstraction
+│   ├── ingestion/              # OCR, video, search
+│   ├── utils/                  # KO models, helpers
+│   ├── cluster_ko_bridge.py    # Phase 3: Cluster→KO
+│   ├── excel_csv_integration.py # Ticket pipeline router
+│   ├── docx_renderer.py        # DOCX + Mermaid
+│   └── render_mermaid_stdout.mjs # Node.js Mermaid wrapper
+├── config/
 │   ├── CommonConfig.properties
 │   ├── prompts.yaml
-│   └── <ACCOUNT_ID>/
-│       └── config.properties
-├── context/                     # Session context cache (runtime)
-├── lookup/                      # Context lookup cache (runtime)
-├── uploads/                     # Uploaded files (runtime)
-└── logs/                        # Per-tenant logs (runtime)
+│   └── <ACCOUNT_ID>/config.properties
+├── prompts/                    # Legacy text prompts
+├── tests/                      # Test scripts
+├── .doc2ko_runs/              # Runtime outputs (ignored)
+├── logs/                       # Per-tenant logs
+├── requirements.txt
+└── standalone_ko_generator.py  # Batch script
+
+# External dependencies (bundled, parent directory):
+../faster-whisper-base/         # Whisper model
+../Tesseract-OCR/              # OCR engine
 ```
 
-## Deployment Considerations
+## Environment Variables
+
+- `DOC2KO_ENABLE_MERMAID`: Set to `1` to enable Mermaid diagrams (default: off)
+- `DOC2KO_MMDC_WORKERS`: Parallel Mermaid workers (default: 4)
+- `DOC2KO_NODE_MODULES`: Custom Node modules path (optional)
+
+## Deployment
 
 ### Docker
 ```dockerfile
 FROM python:3.11-slim
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y \
-    libreoffice \
-    tesseract-ocr \
-    ffmpeg \
-    nodejs \
-    npm \
-    && npm install -g @mermaid-js/mermaid-cli \
-    && apt-get clean
+    libreoffice tesseract-ocr ffmpeg nodejs npm && \
+    npm install -g @mermaid-js/mermaid-cli && \
+    apt-get clean
 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-
 COPY . .
 
 EXPOSE 8000
-CMD ["uvicorn", "topic_wise_ko_v2_opt:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "src.api.service:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-### Environment Variables
+### Production
 ```bash
-# Override config paths via environment
-export LIBREOFFICE_PATH=/usr/bin/soffice
-export MMDC_PATH=/usr/local/bin/mmdc
-export TESSERACT_PATH=/usr/bin/tesseract
+python -m uvicorn src.api:app --host 0.0.0.0 --port 8000 --workers 4
 ```
-
-### Resource Requirements
-- **CPU**: 4+ cores (8+ recommended for concurrent processing)
-- **RAM**: 8GB minimum (16GB+ recommended)
-- **Disk**: 20GB+ for models and temporary files
-- **Network**: Outbound HTTPS for LLM API calls
-
-### Scaling
-- Horizontal: Multiple Uvicorn workers (--workers flag)
-- Vertical: Increase concurrent semaphore limits in code
-- Caching: Redis for session/context storage (future enhancement)
-
-## Monitoring
-
-### Health Check
-```bash
-curl http://localhost:8000/docs
-# Returns 200 if service is healthy
-```
-
-### Logs
-Per-tenant logs are written to `logs/<ACCOUNT_ID>/app.log`
-
-### Metrics
-- Request rate: Monitor `/get-topics` and `/extract-ko` endpoints
-- Session cleanup: Track `/delete-records` calls
-- LLM latency: Monitor LLM provider response times
 
 ## Troubleshooting
 
-### Common Issues
-
-**1. LibreOffice conversion fails**
-- Ensure LibreOffice is installed and path is correct
-- Check file permissions
-
-**2. Mermaid diagrams not rendering**
-- Verify mmdc is in PATH: `which mmdc`
-- Check Node.js version: `node --version` (should be 18+)
-- Puppeteer Chrome may need: `--no-sandbox` flag
-
-**3. Out of memory errors**
-- Reduce concurrent processing limits
-- Increase system RAM
-- Enable swap space
-
-**4. LLM rate limits**
-- Adjust retry backoff in config
-- Reduce concurrent workers
-- Use exponential backoff (already implemented)
+| Issue | Solution |
+|---|---|
+| LibreOffice conversion fails | Verify path in `CommonConfig.properties`, check file permissions |
+| Mermaid not rendering | `npm install -g @mermaid-js/mermaid-cli`, ensure Node 18+ |
+| Out of memory | Reduce semaphore limits in code, increase system RAM |
+| LLM rate limits | Adjust `tries`/`sleeptime` in config, reduce concurrent workers |
 
 ## Performance Tuning
 
-### Concurrency Settings
-Edit semaphore limits in code:
-- `_image_analysis_semaphore`: Image OCR concurrency (default: 10)
-- `_KO_SEMAPHORE`: KO generation concurrency (default: 12-25)
-- `_TOPIC_SEMAPHORE`: Topic generation concurrency (default: 5)
-
-### Token Optimization
-- Adjust `document_context_size` in config
-- Tune `chunk_overlap` in text splitters
-- Use smaller models for non-critical tasks
+- **Mermaid workers**: `DOC2KO_MMDC_WORKERS=1` (serialize) or `8` (parallelize)
+- **Concurrency**: Edit semaphore limits in `doc_pipeline.py`, `excel_csv_integration.py`, `cluster_ko_bridge.py`
+- **Context size**: Adjust `document_context_size` in tenant config
 
 ## Security
 
-### API Key Management
-- Store API keys in environment variables
-- Use secrets management (AWS Secrets Manager, Azure Key Vault)
-- Rotate keys regularly
-
-### File Upload Security
-- Validate file types and sizes
-- Scan uploads for malware
-- Isolate processing in containers
-
-### Network Security
+- Store API keys in environment variables or secrets manager
 - Use HTTPS/TLS in production
-- Implement rate limiting
-- Add API gateway (AWS API Gateway, Azure API Management)
-
-## License
-
-[Your License Here]
+- Validate file uploads (type, size, malware scan)
+- Implement rate limiting at API gateway level
 
 ## Support
 
-For issues and questions:
-- GitHub Issues: [repository-url]/issues
-- Documentation: [link-to-docs]
+- API Documentation: http://localhost:8000/docs
+- Setup Guide: See SETUP.md
+- Issues: [repository-url]/issues

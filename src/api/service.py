@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import shutil
 import tempfile
 import warnings
@@ -24,6 +25,18 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+# Anchor to the repo root so CWD changes (e.g. running as a Windows service) don't matter.
+# Adjust parents[N] depth so PROJECT_ROOT points at the repo root containing src/.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+log = logging.getLogger("doc2ko.api")
+log.info(f"PROJECT_ROOT resolved to: {PROJECT_ROOT}")
+
+def get_runs_root() -> Path:
+    override = os.environ.get("DOC2KO_RUNS_DIR")
+    root = Path(override) if override else PROJECT_ROOT / ".doc2ko_runs"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
 
 from fastapi import (
     BackgroundTasks,
@@ -40,6 +53,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse
 
 from .deps import bootstrap_common_config, get_tenant_logger, require_account_id, tenant_lang
+from src.docx_renderer import _mermaid_enabled
 from .runner import (
     DOCUMENT_EXTS,
     EXCEL_CSV_EXTS,
@@ -67,11 +81,6 @@ from .schemas import (
 )
 
 log = logging.getLogger("doc2ko.api")
-
-
-# ---------------------------------------------------------------------------
-# Upload limits for /doc2ko
-# ---------------------------------------------------------------------------
 MAX_FILE_BYTES = 500 * 1024 * 1024        # 500 MB per file
 MAX_REQUEST_BYTES = 1024 * 1024 * 1024    # 1 GB total per request
 MAX_FILES_PER_REQUEST = 50
@@ -440,7 +449,7 @@ async def run(
             detail=f"Too many files: {len(files)} exceeds limit of {MAX_FILES_PER_REQUEST}.",
         )
 
-    workspace = Path(tempfile.mkdtemp(prefix="doc2ko_run_"))
+    workspace = Path(tempfile.mkdtemp(prefix="doc2ko_run_", dir=str(get_runs_root())))
     inputs_dir = workspace / "inputs"
     output_dir = workspace / "outputs"
     inputs_dir.mkdir()
@@ -525,6 +534,10 @@ async def run(
             "tickets": ticket_result,
             "documents": document_result,
         }
+        
+        # Add info about Mermaid diagram generation if disabled
+        if not _mermaid_enabled():
+            manifest["info"] = {"mermaid_diagrams": "disabled (set enable_mermaid=1 in CommonConfig.properties [Features])"}
 
         # Decide overall HTTP semantics: 200 unless both lanes are
         # non-productive (failed or skipped with no output).
@@ -549,7 +562,23 @@ async def run(
 
         # Zip everything in output_dir and stream it back.
         zip_path = workspace / "doc2ko_output.zip"
-        make_zip_from_dir(output_dir, zip_path)
+        skipped_files = make_zip_from_dir(output_dir, zip_path, on_skip="warn")
+        
+        if skipped_files:
+            manifest["warnings"] = manifest.get("warnings", {})
+            manifest["warnings"]["skipped_files"] = skipped_files
+            manifest["warnings"]["message"] = (
+                f"{len(skipped_files)} file(s) could not be added to ZIP due to file locks. "
+                "This typically happens when antivirus or other processes briefly hold file handles."
+            )
+            (output_dir / "manifest.json").write_text(
+                json.dumps(manifest, indent=2, default=str),
+                encoding="utf-8",
+            )
+            # Re-create ZIP with updated manifest
+            zip_path.unlink(missing_ok=True)
+            make_zip_from_dir(output_dir, zip_path, on_skip="warn")
+        
         background.add_task(cleanup_path, workspace)
         return FileResponse(
             zip_path,

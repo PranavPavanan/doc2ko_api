@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -36,8 +37,11 @@ lookup/
 uploads/
 temp_uploads/
 output_folder/
+output/
 logs/
 pipeline_out/
+.doc2ko_runs/
+.mmdc/
 
 # Config with sensitive data (should be mounted/injected in deployment)
 config/*/config.properties
@@ -54,6 +58,12 @@ doc2ko_api/
 # Test outputs
 test_run_pipeline/
 *.log
+*.mmd
+*.png
+*.zip
+test_*.py
+verify_*.py
+tool_health_check.log
 
 # OS
 .DS_Store
@@ -66,6 +76,10 @@ desktop.ini
 *.cache
 processed_files.json
 skipped_components.json
+
+# Environment files (not used - config only in CommonConfig.properties)
+.env
+.env.*
 
 # Large models/binaries (should be downloaded/mounted at deployment)
 models/

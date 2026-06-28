@@ -137,34 +137,64 @@ def resolve_llm(account_id: str, model_name: Optional[str] = None):
 # ---------------------------------------------------------------------------
 # Bootstrap bundled tool paths into CommonConfig.properties
 # ---------------------------------------------------------------------------
-def _resolve_tesseract_binary(root: Path) -> Optional[Path]:
-    """Pick the bundled Tesseract binary appropriate for the running OS.
-
-    Probes vendor/Tesseract-OCR/ (new layout) first, then falls back to
-    the legacy root-level Tesseract-OCR/ so older deployments still work.
-    """
-    for base in [root / "vendor" / "Tesseract-OCR", root / "Tesseract-OCR"]:
-        if not base.exists():
-            continue
-        candidates = [
-            base / "tesseract.exe",       # Windows-style bundle
-            base / "tesseract",           # POSIX binary at root
-            base / "bin" / "tesseract",  # POSIX with bin/ subdir
-        ]
+def _resolve_tool_path(tool: str, root: Path) -> Optional[Path]:
+    """Auto-detect paths for various tools based on the tool name."""
+    import shutil
+    os_name = platform.system()
+    
+    if tool == "pytesseract.path":
+        for base in [root / "vendor" / "Tesseract-OCR", root / "Tesseract-OCR"]:
+            if not base.exists():
+                continue
+            for c in [base / "tesseract.exe", base / "tesseract", base / "bin" / "tesseract"]:
+                if c.exists():
+                    return c
+    
+    elif tool == "whisper.model.path":
+        for candidate in [root / "models" / "faster-whisper-base", root / "faster-whisper-base"]:
+            if candidate.exists():
+                return candidate
+    
+    elif tool == "mmdclocation":
+        mmdc = shutil.which("mmdc")
+        if mmdc:
+            return Path(mmdc)
+        if os_name == "Windows":
+            npm_path = Path(os.environ.get("APPDATA", "")) / "npm" / "mmdc.cmd"
+            if npm_path.exists():
+                return npm_path
+    
+    elif tool == "libreoffice":
+        if os_name == "Windows":
+            for c in [Path(r"C:\Program Files\LibreOffice\program\soffice.exe"),
+                     Path(r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")]:
+                if c.exists():
+                    return c
+        else:
+            soffice = shutil.which("soffice")
+            if soffice:
+                return Path(soffice)
+            if os_name == "Darwin":
+                mac_path = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+                if mac_path.exists():
+                    return mac_path
+    
+    elif tool == "puppeteer.path":
+        candidates = []
+        if os_name == "Windows":
+            candidates = [
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+                Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+                Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+            ]
+        elif os_name == "Darwin":
+            candidates = [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]
+        else:
+            candidates = [Path("/usr/bin/google-chrome"), Path("/usr/bin/chromium-browser"), Path("/usr/bin/chromium")]
         for c in candidates:
             if c.exists():
                 return c
-    return None
-
-
-def _resolve_whisper_model(root: Path) -> Optional[Path]:
-    """Probe models/faster-whisper-base/ (new layout) then the legacy root path."""
-    for candidate in [
-        root / "models" / "faster-whisper-base",
-        root / "faster-whisper-base",
-    ]:
-        if candidate.exists():
-            return candidate
+    
     return None
 
 
@@ -200,8 +230,8 @@ def bootstrap_common_config() -> None:
         cfg.set("Path", key, str(value))
         changed = True
 
-    _maybe_set("pytesseract.path", _resolve_tesseract_binary(PROJECT_ROOT))
-    _maybe_set("whisper.model.path", _resolve_whisper_model(PROJECT_ROOT))
+    for tool in ["pytesseract.path", "whisper.model.path", "mmdclocation", "libreoffice", "puppeteer.path"]:
+        _maybe_set(tool, _resolve_tool_path(tool, PROJECT_ROOT))
 
     # Ensure TESSDATA_PREFIX is set for Tesseract regardless of who calls it.
     tess_bin = cfg.get("Path", "pytesseract.path", fallback="").strip()

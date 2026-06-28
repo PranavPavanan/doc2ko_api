@@ -21,14 +21,16 @@ generated file paths in the response (and surface a `note`).
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shutil
 import tempfile
+import time
 import uuid
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
 from .deps import (
     get_tenant_logger,
@@ -36,6 +38,19 @@ from .deps import (
     tenant_header_image,
     tenant_lang,
 )
+
+# Anchor to the repo root so CWD changes (e.g. running as a Windows service) don't matter.
+# Adjust parents[N] depth so PROJECT_ROOT points at the repo root containing src/.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def get_runs_root() -> Path:
+    override = os.environ.get("DOC2KO_RUNS_DIR")
+    root = Path(override) if override else PROJECT_ROOT / ".doc2ko_runs"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+_log = logging.getLogger(__name__)
+_LOCK_ERRORS = (PermissionError, OSError)
 
 
 EXCEL_CSV_EXTS = {".xls", ".xlsx", ".csv"}
@@ -45,6 +60,41 @@ DOCUMENT_EXTS = {
     ".mp3", ".wav",
     ".mp4", ".mov", ".avi", ".mkv", ".webm",
 }
+
+_FILE_LOCK_ATTEMPTS = int(os.environ.get("DOC2KO_FILE_LOCK_ATTEMPTS", "20"))
+
+
+def _retry_on_sharing_violation(
+    fn: Callable[[], Any],
+    *,
+    attempts: int = _FILE_LOCK_ATTEMPTS,
+    initial_delay: float = 0.15,
+    factor: float = 1.6,
+    max_delay: float = 2.0,
+) -> Any:
+    """Retry a function that may fail with sharing violations on Windows."""
+    delay = initial_delay
+    last_exc = None
+    for i in range(attempts):
+        try:
+            return fn()
+        except _LOCK_ERRORS as e:
+            last_exc = e
+            is_sharing = (
+                isinstance(e, PermissionError) or
+                (isinstance(e, OSError) and getattr(e, 'winerror', None) in (5, 32, 33))
+            )
+            if not is_sharing:
+                raise
+            _log.debug(
+                "Sharing violation retry %d/%d (delay=%.2fs): %s",
+                i + 1, attempts, delay, e
+            )
+            time.sleep(delay)
+            delay = min(delay * factor, max_delay)
+    raise RuntimeError(
+        f"Operation failed after {attempts} attempts; last error: {last_exc!r}"
+    )
 
 
 @dataclass
@@ -163,7 +213,7 @@ def run_ko_generation(
     # The downstream pipelines write to disk unconditionally — give them a folder.
     owns_temp_dir = output_folder is None
     if owns_temp_dir:
-        output_folder = Path(tempfile.mkdtemp(prefix="doc2ko_ko_"))
+        output_folder = Path(tempfile.mkdtemp(prefix="doc2ko_ko_", dir=str(get_runs_root())))
 
     note: Optional[str] = None
     ko_articles: List[Dict[str, Any]] = []
@@ -367,21 +417,60 @@ def run_ticket_pipeline_from_json(
 # ---------------------------------------------------------------------------
 def save_upload_to_temp(filename: str, content: bytes) -> Path:
     safe_name = Path(filename).name or f"upload-{uuid.uuid4().hex}"
-    tmpdir = Path(tempfile.mkdtemp(prefix="doc2ko_"))
+    tmpdir = Path(tempfile.mkdtemp(prefix="doc2ko_", dir=str(get_runs_root())))
     out_path = tmpdir / safe_name
     out_path.write_bytes(content)
     return out_path
 
 
-def make_zip_from_dir(src_dir: Path, zip_path: Optional[Path] = None) -> Path:
+def make_zip_from_dir(
+    src_dir: Path,
+    zip_path: Optional[Path] = None,
+    *,
+    on_skip: Literal["raise", "warn"] = "warn",
+) -> List[str]:
+    """Create ZIP with retry on file locks. Returns list of skipped files.
+    
+    Parameters
+    ----------
+    src_dir : Path
+        Source directory to zip
+    zip_path : Optional[Path]
+        Output ZIP path. If None, creates {src_dir.name}.zip in parent directory.
+    on_skip : Literal["raise", "warn"]
+        Behavior when files are skipped due to locks:
+        - "raise": Raise RuntimeError (old behavior)
+        - "warn": Return list of skipped files and let caller decide (default)
+    
+    Returns
+    -------
+    List[str]
+        List of skipped file paths (relative to src_dir)
+    """
     if zip_path is None:
         zip_path = src_dir.parent / f"{src_dir.name}.zip"
+    skipped: List[str] = []
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(src_dir):
             for fn in files:
                 fp = Path(root) / fn
-                zf.write(fp, arcname=fp.relative_to(src_dir))
-    return zip_path
+                arcname = fp.relative_to(src_dir)
+                try:
+                    _retry_on_sharing_violation(
+                        lambda: zf.write(fp, arcname=arcname),
+                        attempts=_FILE_LOCK_ATTEMPTS,
+                        initial_delay=0.15,
+                        factor=1.6,
+                        max_delay=2.0,
+                    )
+                except RuntimeError as e:
+                    _log.error("Skipping locked file %s: %s", fp, e)
+                    skipped.append(str(arcname))
+    if skipped and on_skip == "raise":
+        raise RuntimeError(
+            f"ZIP creation completed with {len(skipped)} skipped file(s): {skipped}"
+        )
+    return skipped
 
 
 def cleanup_path(*paths: Path) -> None:

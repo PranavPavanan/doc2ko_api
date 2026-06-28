@@ -34,7 +34,10 @@ from tqdm import tqdm
 from tqdm.asyncio import tqdm_asyncio
 
 # =============  Local application imports =======================
-from .florence import process_file_with_florence
+# NOTE: florence (Microsoft vision OCR) imports torch, which is heavy and
+# optional. It is only needed when ocr_method == "florence". Import it lazily
+# at the call site so PDF/DOCX text extraction works without torch installed.
+# from .florence import process_file_with_florence  # moved to call site
 # from .googlevision import process_file_with_google_vision
 # from .open import perform_ocr_with_gpt_vision
 
@@ -58,7 +61,7 @@ pytesseract.pytesseract.tesseract_cmd = pytesseract_path
 office_path = config.get('Path', 'LibreOffice').strip()
 
 # ============= Load prompts from config/prompts.yaml =============
-_prompts_path = os.path.join(_base_dir(), "config", "prompts.yaml")
+_prompts_path = os.path.join(os.path.dirname(_base_dir()), "config", "prompts.yaml")
 with open(_prompts_path, "r", encoding="utf-8") as _f:
     _prompts = yaml.safe_load(_f)
 _IMAGE_ANALYSIS_PROMPT: str = _prompts["image_analysis_prompt"].strip()
@@ -199,6 +202,7 @@ def get_text_from_image(
         elif ocr_method == "aws":
             text = analyze_image_with_cluade(image, llm)
         elif ocr_method == "florence":
+            from .florence import process_file_with_florence  # lazy: needs torch
             text = process_file_with_florence(image, uploads_folder)
         else:
             raise Exception("Model Not supported for OCR")
