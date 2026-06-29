@@ -51,7 +51,7 @@ def who_locks_file(path: str) -> str:
     return "\n".join(info)
 
 
-def dump_our_open_handles(run_dir_marker: str = ".doc2ko_runs") -> list[str]:
+def dump_our_open_handles(run_dir_marker: str = "doc2ko_") -> list[str]:
     """Return list of files our process has open in the run directory."""
     if not _HAS_PSUTIL:
         return ["[psutil not available]"]

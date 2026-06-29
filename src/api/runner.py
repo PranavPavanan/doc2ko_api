@@ -43,11 +43,6 @@ from .deps import (
 # Adjust parents[N] depth so PROJECT_ROOT points at the repo root containing src/.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-def get_runs_root() -> Path:
-    override = os.environ.get("DOC2KO_RUNS_DIR")
-    root = Path(override) if override else PROJECT_ROOT / ".doc2ko_runs"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 _log = logging.getLogger(__name__)
 _LOCK_ERRORS = (PermissionError, OSError)
@@ -213,7 +208,7 @@ def run_ko_generation(
     # The downstream pipelines write to disk unconditionally — give them a folder.
     owns_temp_dir = output_folder is None
     if owns_temp_dir:
-        output_folder = Path(tempfile.mkdtemp(prefix="doc2ko_ko_", dir=str(get_runs_root())))
+        output_folder = Path(tempfile.mkdtemp(prefix="doc2ko_ko_"))
 
     note: Optional[str] = None
     ko_articles: List[Dict[str, Any]] = []
@@ -417,7 +412,7 @@ def run_ticket_pipeline_from_json(
 # ---------------------------------------------------------------------------
 def save_upload_to_temp(filename: str, content: bytes) -> Path:
     safe_name = Path(filename).name or f"upload-{uuid.uuid4().hex}"
-    tmpdir = Path(tempfile.mkdtemp(prefix="doc2ko_", dir=str(get_runs_root())))
+    tmpdir = Path(tempfile.mkdtemp(prefix="doc2ko_"))
     out_path = tmpdir / safe_name
     out_path.write_bytes(content)
     return out_path

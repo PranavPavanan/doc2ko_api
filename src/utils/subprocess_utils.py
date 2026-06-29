@@ -12,10 +12,14 @@ def get_subprocess_startup_info():
     Returns None on non-Windows platforms.
     """
     if sys.platform == "win32":
-        startupinfo = subprocess.STARTUPINFO()
-        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startupinfo.wShowWindow = subprocess.SW_HIDE
-        return startupinfo
+        try:
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
+            return startupinfo
+        except Exception:
+            # Fallback if STARTUPINFO fails on some Windows versions
+            return None
     return None
 
 
@@ -38,11 +42,15 @@ def run_hidden(*args, **kwargs):
         run_hidden(['ffmpeg', '-i', 'input.mp4', 'output.mp4'], check=True)
     """
     if sys.platform == "win32":
-        # Add startupinfo and creationflags if not already specified
-        if 'startupinfo' not in kwargs:
-            kwargs['startupinfo'] = get_subprocess_startup_info()
-        if 'creationflags' not in kwargs:
-            kwargs['creationflags'] = get_subprocess_creation_flags()
+        try:
+            # Add startupinfo and creationflags if not already specified
+            if 'startupinfo' not in kwargs:
+                kwargs['startupinfo'] = get_subprocess_startup_info()
+            if 'creationflags' not in kwargs:
+                kwargs['creationflags'] = get_subprocess_creation_flags()
+        except Exception:
+            # Silently fall back to normal subprocess.run on error
+            pass
     
     return subprocess.run(*args, **kwargs)
 
@@ -55,12 +63,16 @@ def Popen_hidden(*args, **kwargs):
         proc = Popen_hidden(['mmdc', '-i', 'input.mmd', '-o', 'output.png'])
     """
     if sys.platform == "win32":
-        # Add startupinfo and creationflags if not already specified
-        if 'startupinfo' not in kwargs:
-            kwargs['startupinfo'] = get_subprocess_startup_info()
-        if 'creationflags' not in kwargs:
-            # Preserve existing creationflags if any (like CREATE_NEW_PROCESS_GROUP)
-            existing_flags = kwargs.get('creationflags', 0)
-            kwargs['creationflags'] = existing_flags | get_subprocess_creation_flags()
+        try:
+            # Add startupinfo and creationflags if not already specified
+            if 'startupinfo' not in kwargs:
+                kwargs['startupinfo'] = get_subprocess_startup_info()
+            if 'creationflags' not in kwargs:
+                # Preserve existing creationflags if any (like CREATE_NEW_PROCESS_GROUP)
+                existing_flags = kwargs.get('creationflags', 0)
+                kwargs['creationflags'] = existing_flags | get_subprocess_creation_flags()
+        except Exception:
+            # Silently fall back to normal subprocess.Popen on error
+            pass
     
     return subprocess.Popen(*args, **kwargs)

@@ -28,7 +28,6 @@ from pathlib import Path
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from logging.handlers import RotatingFileHandler
-from utils.subprocess_utils import run_hidden
 
 import yaml
 import contextvars
@@ -334,7 +333,7 @@ def _auto_configure():
         env["SKIP_FOLDER_PROMPT"] = "1"
         env["INSTALL_DIR"] = os.path.dirname(base)  # parent of _internal
 
-        run_hidden(
+        subprocess.run(
             [python_exe, script],
             env=env,
             timeout=30,
@@ -651,7 +650,7 @@ def convert_doc_to_docx(file_path, logger):
     shutil.copy2(file_path, safe_path)
     try:
         with _SOFFICE_LOCK:
-            result = run_hidden(
+            result = subprocess.run(
                 [soffice_path, "--headless", "--convert-to", "docx", safe_path, "--outdir", out_dir],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

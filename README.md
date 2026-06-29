@@ -199,7 +199,6 @@ doc2ko_api/
 │   └── <ACCOUNT_ID>/config.properties
 ├── prompts/                    # Legacy text prompts
 ├── tests/                      # Test scripts
-├── .doc2ko_runs/              # Runtime outputs (ignored)
 ├── logs/                       # Per-tenant logs
 ├── requirements.txt
 └── standalone_ko_generator.py  # Batch script

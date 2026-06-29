@@ -13,7 +13,6 @@ import uuid
 from io import StringIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from src.utils.subprocess_utils import run_hidden, Popen_hidden
 
 # =================== Third-party library imports ================
 import pdfplumber
@@ -76,7 +75,7 @@ def convert_wmf_to_png_with_libreoffice(wmf_stream):
             f.write(wmf_stream.read())
 
         # Run LibreOffice to convert it
-        run_hidden(
+        subprocess.run(
             [
                 office_path,
                 "--headless",
@@ -87,6 +86,7 @@ def convert_wmf_to_png_with_libreoffice(wmf_stream):
                 str(input_path),
             ],
             check=True,
+            capture_output=True,
         )
 
         # Load converted image

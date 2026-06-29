@@ -13,7 +13,6 @@ import subprocess
 import warnings
 import configparser
 from tqdm import tqdm
-from src.utils.subprocess_utils import run_hidden, Popen_hidden
 from faster_whisper import WhisperModel
 from src.ingestion.sama_updated import get_text_from_image
 warnings.filterwarnings("ignore", category=FutureWarning, message=".*torch.load.*")
@@ -138,7 +137,7 @@ def convert_to_mp4(mkv_file, output_folder=None):
             str(output_file)
         ]
 
-        result = run_hidden(
+        result = subprocess.run(
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -239,7 +238,7 @@ def split_audio(audio_path, chunk_length=100):
     base_name = Path(audio_path).stem
 
     # Get duration via ffmpeg
-    result = run_hidden(
+    result = subprocess.run(
         [_FFMPEG_PATH, '-i', audio_path],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
@@ -265,7 +264,7 @@ def split_audio(audio_path, chunk_length=100):
     idx   = 0
     while start < duration_sec:
         chunk_path = str(base_dir / f"{base_name}_chunk_{idx}.wav")
-        run_hidden(
+        subprocess.run(
             [_FFMPEG_PATH, '-y', '-ss', str(start), '-t', str(chunk_length),
              '-i', audio_path, chunk_path],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE
@@ -371,7 +370,7 @@ def extract_frame_ffmpeg(video_path, timestamp, output_path):
         "-q:v", "2",
         output_path
     ]
-    run_hidden(command, check=True)
+    subprocess.run(command, check=True, capture_output=True)
     
 def create_screenshot(video_path, time_stamp_list, image_upload_path, ocr_method ,llm = None):
 
@@ -445,7 +444,7 @@ def get_audio_from_video(parent_folder, uploads_path, method="whisper"):
             
             output_mp3_path = os.path.join(temp_dir, f"temp_audio_{int(time.time())}.mp3")
             command = [_FFMPEG_PATH, '-y', '-i', uploads_path, output_mp3_path]
-            result = run_hidden(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if result.returncode != 0 or not os.path.exists(output_mp3_path) or os.path.getsize(output_mp3_path) == 0:
                 raise RuntimeError(f"ffmpeg failed to extract audio: {result.stderr.decode(errors='replace')[:300]}")
 

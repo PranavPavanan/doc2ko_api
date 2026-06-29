@@ -32,7 +32,6 @@ import tempfile
 import os
 import base64
 import requests
-from src.utils.subprocess_utils import run_hidden, Popen_hidden
 from src.utils.diag_lock import who_locks_file, dump_our_open_handles
 
 try:
@@ -454,9 +453,9 @@ def mermaid_to_png_bytes(mermaid_code, label="diagram"):
     else:
         popen_kwargs["preexec_fn"] = os.setsid
 
-    print("[%s] mermaid -> PNG bytes via stdout wrapper (no temp file)" % label, flush=True)
+    _log.info("[%s] mermaid -> PNG bytes via stdout wrapper (no temp file)" % label)
     try:
-        proc = Popen_hidden([node_exe, wrapper], **popen_kwargs)
+        proc = subprocess.Popen([node_exe, wrapper], **popen_kwargs)
     except Exception as e:
         _log.error("[%s] failed to launch node wrapper: %s" % (label, e))
         return None
@@ -466,7 +465,7 @@ def mermaid_to_png_bytes(mermaid_code, label="diagram"):
     except subprocess.TimeoutExpired:
         _log.error("[%s] mermaid wrapper TIMEOUT -- killing" % label)
         if is_windows:
-            run_hidden(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
         else:
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -1019,7 +1018,7 @@ def mermaid_to_png(mermaid_code: str, output_path: str = "output.png") -> bool:
         _log.info(f"[{Path(output_path).name}] argv: {' '.join(argv)}")
         
         started_at = time.time()
-        proc = Popen_hidden(argv, **popen_kwargs)
+        proc = subprocess.Popen(argv, **popen_kwargs)
         _log.info(f"[{Path(output_path).name}] pid={proc.pid}, started={started_at}")
         
         try:
@@ -1066,7 +1065,7 @@ def mermaid_to_png(mermaid_code: str, output_path: str = "output.png") -> bool:
         except subprocess.TimeoutExpired:
             _log.error(f"[{Path(output_path).name}] TIMEOUT - killing tree")
             if is_windows:
-                run_hidden(
+                subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                     capture_output=True,
                 )

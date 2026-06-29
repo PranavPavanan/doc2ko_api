@@ -69,7 +69,7 @@ soffice --version
 
 #### Tesseract OCR (Optional - for Tesseract OCR method)
 
-**Bundled**: The project includes Tesseract in `Tesseract-OCR/` (Windows). If missing or on Linux/macOS:
+**Bundled**: The project includes Tesseract in `Tesseract-OCR/` folder next to `doc2ko_api/` (Windows). If missing or on Linux/macOS:
 
 **Ubuntu/Debian**:
 ```bash
@@ -79,26 +79,38 @@ sudo apt-get install tesseract-ocr
 **Windows**:
 - Download from: https://github.com/UB-Mannheim/tesseract/wiki
 - Install to project parent directory as `Tesseract-OCR/`
+- Default path: Bundled version at `../Tesseract-OCR/tesseract.exe`
 
 **macOS**:
 ```bash
 brew install tesseract
 ```
 
+**Verify installation**:
+```bash
+# Linux/macOS
+tesseract --version
+
+# Windows (bundled)
+..\Tesseract-OCR\tesseract.exe --version
+```
+
 #### Faster-Whisper (Optional - for audio/video transcription)
 
-**Bundled**: The project includes Whisper model in `faster-whisper-base/` (parent directory). If missing:
+**Bundled**: The project includes Whisper model in `faster-whisper-base/` folder next to `doc2ko_api/`. If missing:
 
 ```bash
 pip install faster-whisper
 # Model will auto-download on first use
 ```
 
-Model files required in `faster-whisper-base/`:
+**Manual download**: Place model files in `../faster-whisper-base/`:
 - `config.json`
 - `model.bin`
 - `tokenizer.json`
 - `vocabulary.txt`
+
+Model available at: https://huggingface.co/Systran/faster-whisper-base
 
 ## Step 4: Configure Tool Paths
 
@@ -125,7 +137,7 @@ enable_mermaid = 1
 libreoffice = /usr/bin/soffice
 mmdclocation = /usr/local/bin/mmdc
 pytesseract.path = /usr/bin/tesseract
-whisper.model.path = 
+whisper.model.path = /path/to/faster-whisper-base
 puppeteer.path = 
 ```
 
@@ -134,7 +146,7 @@ puppeteer.path =
 libreoffice = /Applications/LibreOffice.app/Contents/MacOS/soffice
 mmdclocation = /usr/local/bin/mmdc
 pytesseract.path = /usr/local/bin/tesseract
-whisper.model.path = 
+whisper.model.path = /path/to/faster-whisper-base
 puppeteer.path = 
 ```
 
@@ -142,8 +154,8 @@ puppeteer.path =
 ```ini
 libreoffice = C:\Program Files\LibreOffice\program\soffice.exe
 mmdclocation = C:\Users\<user>\AppData\Roaming\npm\mmdc.cmd
-pytesseract.path = 
-whisper.model.path = 
+pytesseract.path = C:\path\to\Tesseract-OCR\tesseract.exe
+whisper.model.path = C:\path\to\faster-whisper-base
 puppeteer.path = C:\Program Files\Google\Chrome\Application\chrome.exe
 ```
 
@@ -151,7 +163,7 @@ puppeteer.path = C:\Program Files\Google\Chrome\Application\chrome.exe
 
 **Empty paths are automatically detected** when the service starts:
 
-- `pytesseract.path = ` → Looks for `../Tesseract-OCR/tesseract.exe` (bundled) or system PATH
+- `pytesseract.path = ` → Looks for `../Tesseract-OCR/tesseract.exe` (bundled Windows) or system PATH
 - `whisper.model.path = ` → Looks for `../faster-whisper-base/` (bundled)
 - `puppeteer.path = ` → Mermaid CLI finds Chrome automatically
 
@@ -159,6 +171,7 @@ puppeteer.path = C:\Program Files\Google\Chrome\Application\chrome.exe
 - Tools are installed in non-standard locations
 - Automatic detection fails
 - You want to use a specific version
+- You want temp files in a different location
 
 ## Step 5: Create Tenant Configuration
 

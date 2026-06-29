@@ -32,11 +32,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger("doc2ko.api")
 log.info(f"PROJECT_ROOT resolved to: {PROJECT_ROOT}")
 
-def get_runs_root() -> Path:
-    override = os.environ.get("DOC2KO_RUNS_DIR")
-    root = Path(override) if override else PROJECT_ROOT / ".doc2ko_runs"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 from fastapi import (
     BackgroundTasks,
@@ -449,7 +444,7 @@ async def run(
             detail=f"Too many files: {len(files)} exceeds limit of {MAX_FILES_PER_REQUEST}.",
         )
 
-    workspace = Path(tempfile.mkdtemp(prefix="doc2ko_run_", dir=str(get_runs_root())))
+    workspace = Path(tempfile.mkdtemp(prefix="doc2ko_run_"))
     inputs_dir = workspace / "inputs"
     output_dir = workspace / "outputs"
     inputs_dir.mkdir()
