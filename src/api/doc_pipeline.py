@@ -15,8 +15,8 @@ This factors the logic currently split across `topic_wise_ko_v2_opt.py`'s
     ) -> tuple[list[dict], list[str], dict]   # (ko_articles, file_paths, stats)
 
 It deliberately mirrors what the original endpoints do:
-  1. Extract text per-file using the helpers in API_/sama_updated.py and
-     API_/ProcessVideo.py.
+  1. Extract text per-file using the helpers in src/ingestion/extractors.py and
+     src/ingestion/video_processor.py.
   2. Recursive split (80k chunk / 300 overlap, tiktoken length).
   3. Sub-chunk for the model (size driven by [Constant].document_context_size).
   4. Topic discovery via llm.with_structured_output(TopicList), with the
@@ -99,7 +99,7 @@ def _cfg_float(cfg, section: str, key: str, default: float) -> float:
 # Per-file text extraction
 # ---------------------------------------------------------------------------
 def _content_to_text(content) -> str:
-    """sama_updated.process_pdf / read_docx return a LIST of content dicts
+    """extractors.process_pdf / read_docx return a LIST of content dicts
     (paragraph/table/image) on success. read_docx returns a str (the caught
     exception message) on internal failure - treat that as an error, not text.
     Flatten the list to plain markdown text; be defensive about bad items."""
@@ -109,7 +109,7 @@ def _content_to_text(content) -> str:
         )
     if not content:
         return ""
-    from src.ingestion.sama_updated import convert_to_markdown
+    from src.ingestion.extractors import convert_to_markdown
     parts: List[str] = []
     for item in content:
         try:
@@ -120,19 +120,31 @@ def _content_to_text(content) -> str:
     return "".join(parts)
 
 
-def _extract_text(path: Path, account_id: str, logger: logging.Logger) -> str:
+def _extract_text(
+    path: Path,
+    account_id: str,
+    logger: logging.Logger,
+    output_folder: Optional[str] = None,
+) -> str:
     ext = path.suffix.lower()
 
     if ext in _IMAGE_EXTS:
-        from src.ingestion.sama_updated import get_text_from_image
-        return get_text_from_image(str(path)) or ""
+        from src.ingestion.extractors import get_text_from_image
+        # Use the output folder (or the file's own parent dir) as the image
+        # upload path so reference images land inside the request workspace.
+        img_upload_path = output_folder or str(path.parent)
+        return get_text_from_image(
+            str(path),
+            ocr_method="tesseract",
+            image_upload_path=img_upload_path,
+        ) or ""
 
     if ext in _AUDIO_EXTS:
-        from src.ingestion.ProcessVideo import get_text_from_audio
+        from src.ingestion.video_processor import get_text_from_audio
         return get_text_from_audio(str(path)) or ""
 
     if ext in _VIDEO_EXTS:
-        from src.ingestion.ProcessVideo import (
+        from src.ingestion.video_processor import (
             convert_to_mp4,
             get_audio_from_video,
             get_text_from_audio,
@@ -146,17 +158,17 @@ def _extract_text(path: Path, account_id: str, logger: logging.Logger) -> str:
 
     if ext in _PDF_EXTS:
         import asyncio
-        from src.ingestion.sama_updated import process_pdf
+        from src.ingestion.extractors import process_pdf
         # process_pdf is async and returns a list of content dicts. This runs
         # inside asyncio.to_thread (no running loop), so asyncio.run is safe.
         return _content_to_text(asyncio.run(process_pdf(str(path))))
 
     if ext in _DOCX_EXTS:
         import asyncio
-        from src.ingestion.sama_updated import read_docx
+        from src.ingestion.extractors import read_docx
         if ext == ".doc":
             try:
-                from src.ingestion.sama_updated import convert_doc_to_docx
+                from src.ingestion.extractors import convert_doc_to_docx
                 converted = convert_doc_to_docx(str(path))
                 return _content_to_text(asyncio.run(read_docx(converted)))
             except ImportError:
@@ -164,7 +176,7 @@ def _extract_text(path: Path, account_id: str, logger: logging.Logger) -> str:
         return _content_to_text(asyncio.run(read_docx(str(path))))
 
     if ext in _PPTX_EXTS:
-        from src.ingestion.sama_updated import extract_text_from_pptx
+        from src.ingestion.extractors import extract_text_from_pptx
         return extract_text_from_pptx(str(path)) or ""
 
     raise ValueError(f"Unsupported document extension: {ext}")
@@ -347,7 +359,7 @@ def run_document_to_ko_endtoend(
     for fp in file_paths:
         p = Path(fp)
         try:
-            text = _extract_text(p, account_id, logger)
+            text = _extract_text(p, account_id, logger, output_folder=output_folder)
         except Exception as exc:
             logger.exception("Text extraction failed for %s", fp)
             extraction_errors.append(f"{p.name}: {type(exc).__name__}: {exc}")

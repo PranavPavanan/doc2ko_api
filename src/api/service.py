@@ -26,11 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# Anchor to the repo root so CWD changes (e.g. running as a Windows service) don't matter.
-# Adjust parents[N] depth so PROJECT_ROOT points at the repo root containing src/.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger("doc2ko.api")
-log.info(f"PROJECT_ROOT resolved to: {PROJECT_ROOT}")
+
 
 
 from fastapi import (
@@ -213,7 +210,7 @@ async def _run_document_lane(
     Never raises.
 
     NOTE: Legacy .doc files serialize through _SOFFICE_LOCK inside
-    sama_updated.convert_doc_to_docx, so concurrent .doc parsing won't
+    extractors.convert_doc_to_docx, so concurrent .doc parsing won't
     actually parallelize.  This is a known LibreOffice-stability constraint
     and is out of scope for this refactor.
     """
@@ -256,7 +253,7 @@ async def _run_document_lane(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Wire bundled Tesseract-OCR + faster-whisper-base into CommonConfig
-    # at boot so the existing API_.sama_updated / API_.ProcessVideo modules
+    # at boot so the existing extractors / video_processor modules
     # pick them up at call-time.
     try:
         bootstrap_common_config()

@@ -30,6 +30,18 @@ CONFIG_ROOT = PROJECT_ROOT / "config"
 COMMON_CONFIG = CONFIG_ROOT / "CommonConfig.properties"
 
 
+def get_common_config_parser() -> configparser.ConfigParser:
+    """Read CommonConfig.properties from the canonical, DOC2KO_ROOT-aware path.
+
+    Every module that needs tool paths (mmdc, tesseract, LibreOffice …) should
+    call this instead of constructing its own path relative to ``__file__``.
+    """
+    cfg = configparser.ConfigParser()
+    with COMMON_CONFIG.open(encoding="utf-8-sig") as fh:
+        cfg.read_file(fh)
+    return cfg
+
+
 # ---------------------------------------------------------------------------
 # X-Account-ID dependency
 # ---------------------------------------------------------------------------
@@ -202,7 +214,7 @@ def bootstrap_common_config() -> None:
     """Populate `CommonConfig.properties` with the bundled tool paths if blank.
 
     Existing non-empty values are preserved — we only fill missing keys.
-    `API_/sama_updated.py` (Tesseract) and `API_/ProcessVideo.py` (Whisper)
+    `src/ingestion/extractors.py` (Tesseract) and `src/ingestion/video_processor.py` (Whisper)
     both re-read this file at call-time, so writing it on startup is enough.
     """
     if not COMMON_CONFIG.exists():

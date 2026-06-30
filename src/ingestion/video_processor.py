@@ -12,9 +12,10 @@ import cv2
 import subprocess
 import warnings
 import configparser
+from src.api.deps import get_common_config_parser
 from tqdm import tqdm
 from faster_whisper import WhisperModel
-from src.ingestion.sama_updated import get_text_from_image
+from src.ingestion.extractors import get_text_from_image
 warnings.filterwarnings("ignore", category=FutureWarning, message=".*torch.load.*")
 warnings.filterwarnings("ignore", category=UserWarning, message="FP16 is not supported on CPU")
 warnings.filterwarnings("ignore", category=RuntimeWarning, message=".*ffmpeg.*")
@@ -68,10 +69,7 @@ def _get_whisper_model() -> WhisperModel:
     """
     global _whisper_model
     if _whisper_model is None:
-        _cfg = configparser.ConfigParser()
-        _cfg_path = Path(__file__).resolve().parent.parent.parent / "config" / "CommonConfig.properties"
-        with open(str(_cfg_path), encoding="utf-8-sig") as _f:
-            _cfg.read_file(_f)
+        _cfg = get_common_config_parser()
         _raw = _cfg.get("Path", "whisper.model.path", fallback="./faster-whisper-base")
         # Resolve relative paths — faster-whisper rejects relative paths as invalid model IDs
         _model_path = (

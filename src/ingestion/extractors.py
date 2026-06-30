@@ -36,23 +36,15 @@ from tqdm.asyncio import tqdm_asyncio
 # NOTE: florence (Microsoft vision OCR) imports torch, which is heavy and
 # optional. It is only needed when ocr_method == "florence". Import it lazily
 # at the call site so PDF/DOCX text extraction works without torch installed.
-# from .florence import process_file_with_florence  # moved to call site
+# from .florence_ocr import process_file_with_florence  # moved to call site
 # from .googlevision import process_file_with_google_vision
 # from .open import perform_ocr_with_gpt_vision
 
 
-import sys
+from src.api.deps import get_common_config_parser, PROJECT_ROOT
 
 
-def _base_dir() -> str:
-    if getattr(sys, 'frozen', False):
-        return os.path.join(os.path.dirname(sys.executable), '_internal')
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-config = configparser.ConfigParser()
-with open(os.path.join(os.path.dirname(_base_dir()), "config", "CommonConfig.properties"), encoding="utf-8-sig") as _f:
-    config.read_file(_f)
+config = get_common_config_parser()
 
 pytesseract_path = config["Path"]["pytesseract.path"]
 pytesseract.pytesseract.tesseract_cmd = pytesseract_path
@@ -60,7 +52,7 @@ pytesseract.pytesseract.tesseract_cmd = pytesseract_path
 office_path = config.get('Path', 'LibreOffice').strip()
 
 # ============= Load prompts from config/prompts.yaml =============
-_prompts_path = os.path.join(os.path.dirname(_base_dir()), "config", "prompts.yaml")
+_prompts_path = str(PROJECT_ROOT / "config" / "prompts.yaml")
 with open(_prompts_path, "r", encoding="utf-8") as _f:
     _prompts = yaml.safe_load(_f)
 _IMAGE_ANALYSIS_PROMPT: str = _prompts["image_analysis_prompt"].strip()
@@ -195,14 +187,10 @@ def get_text_from_image(
             text = pytesseract.image_to_string(image)
         elif ocr_method == "azureai":
             text = analyze_image_with_gpt4vision(image, llm)
-        elif ocr_method == "google":
-            # COMMENTED OUT - Google Vision requires Google Gemini API (future development)
-            # text = process_file_with_google_vision(image, uploads_folder)
-            raise Exception("Google Vision OCR is not currently available. Use 'azureai', 'tesseract', or 'florence' instead.")
         elif ocr_method == "aws":
             text = analyze_image_with_cluade(image, llm)
         elif ocr_method == "florence":
-            from .florence import process_file_with_florence  # lazy: needs torch
+            from .florence_ocr import process_file_with_florence  # lazy: needs torch
             text = process_file_with_florence(image, uploads_folder)
         else:
             raise Exception("Model Not supported for OCR")

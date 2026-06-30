@@ -39,9 +39,6 @@ from .deps import (
     tenant_lang,
 )
 
-# Anchor to the repo root so CWD changes (e.g. running as a Windows service) don't matter.
-# Adjust parents[N] depth so PROJECT_ROOT points at the repo root containing src/.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 _log = logging.getLogger(__name__)
